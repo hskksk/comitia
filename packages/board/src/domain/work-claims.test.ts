@@ -264,7 +264,7 @@ describe("session end vs thread completion", () => {
       paths: ["docs/"],
     });
 
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });

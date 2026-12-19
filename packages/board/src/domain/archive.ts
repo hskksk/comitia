@@ -4,6 +4,7 @@ import type { Db } from "../db/test-setup.js";
 import { recordEvent } from "./events.js";
 import { GateViolation, NotFoundError, PermissionDenied } from "./errors.js";
 import { getProject, getThreadRow } from "./helpers.js";
+import { closeThreadSubscriptions } from "./thread-attention.js";
 
 export async function archiveThread(
   db: Db,
@@ -44,6 +45,7 @@ export async function archiveThread(
     kind: "thread_archived",
     payload: { threadId: thread.id },
   });
+  await closeThreadSubscriptions(db, { threadId: thread.id });
 }
 
 export async function archiveProposal(

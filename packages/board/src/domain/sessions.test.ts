@@ -70,7 +70,7 @@ describe("sessions", () => {
 
   it("end_session without handover fails; with handover succeeds", async () => {
     const { agent, project } = await setupParticipants();
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });

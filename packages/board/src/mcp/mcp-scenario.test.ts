@@ -76,6 +76,15 @@ describe("MCP scenario 1 minimal path", () => {
     );
     expect(proposal.proposal_version_id).toBeTruthy();
 
+    const report = parseJsonContent(
+      await callTool("post", {
+        thread_id: threadId,
+        type: "report",
+        body: "修正完了",
+      }),
+    );
+    expect(report.post_id).toBeTruthy();
+
     const claimed = parseJsonContent(
       await callTool("claim_work", {
         thread_id: threadId,
@@ -90,15 +99,6 @@ describe("MCP scenario 1 minimal path", () => {
       .where(eq(workClaims.threadId, threadId));
     expect(claimRow).toBeTruthy();
     expect(claimRow?.active).toBe(true);
-
-    const report = parseJsonContent(
-      await callTool("post", {
-        thread_id: threadId,
-        type: "report",
-        body: "修正完了",
-      }),
-    );
-    expect(report.post_id).toBeTruthy();
 
     const ended = parseJsonContent(
       await callTool("end_session", {

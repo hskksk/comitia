@@ -48,6 +48,11 @@ async function lockAgentConnectionIfPresent(db: Db, participantId: string) {
     .for("update");
 }
 
+export type OpenSessionResult = {
+  session: typeof sessions.$inferSelect;
+  inserted: boolean;
+};
+
 async function insertOpenSession(
   db: Db,
   input: { participantId: string },
@@ -76,16 +81,16 @@ async function insertOpenSession(
     },
   });
 
-  return session!;
+  return { session: session!, inserted: true };
 }
 
 async function existingOrInsertOpenSession(
   db: Db,
   input: { participantId: string },
-) {
+): Promise<OpenSessionResult> {
   const existing = await findOpenSession(db, input);
   if (existing) {
-    return existing;
+    return { session: existing, inserted: false };
   }
   try {
     return await insertOpenSession(db, input);
@@ -95,7 +100,7 @@ async function existingOrInsertOpenSession(
     }
     const again = await findOpenSession(db, input);
     if (again) {
-      return again;
+      return { session: again, inserted: false };
     }
     throw error;
   }
@@ -170,7 +175,8 @@ export async function prepareSessionStart(
       if (existing) {
         return existing;
       }
-      return insertOpenSession(tx, { participantId: input.participantId });
+      return (await insertOpenSession(tx, { participantId: input.participantId }))
+        .session;
     });
   } catch (error) {
     if (!isUniqueViolation(error)) {

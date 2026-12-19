@@ -27,7 +27,7 @@ describe("session goals", () => {
       ownerId: owner.id,
     });
 
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });
