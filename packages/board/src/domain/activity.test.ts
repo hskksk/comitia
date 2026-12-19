@@ -43,7 +43,7 @@ describe("activity budget", () => {
       participantId: agent.id,
       actorId: owner.id,
     });
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });

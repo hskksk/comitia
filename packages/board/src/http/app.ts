@@ -176,10 +176,12 @@ export function createBoardApp(input: {
     const participant = c.get("participant");
     const name = c.req.param("name");
     const args = (await c.req.json()) as Record<string, unknown>;
+    const runIdHeader = c.req.header("x-comitia-run-id");
     const runtime = createBoardToolRuntime({
       db,
       participantId: participant.id,
       github: input.github,
+      runId: runIdHeader ?? undefined,
     });
     const result = await runtime.callTool(name, args);
     if (result.isError) {
