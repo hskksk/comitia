@@ -332,12 +332,11 @@ M7-3 作法をモデルへ（独立。いつ入れてもよい）
 登録した人間がしたことは `comitia agent register --engine claude-code --name X` だけ。
 ブリーフィングも初期プロンプトも書いていない。
 
-## 11. 既知のバグ（M7 では直さないが記録する）
+## 11. M7 の外に残したもの
 
 作業ディレクトリの消失と repoUrl の未配線は M7-6 に取り込んだ（→ §8）。残りはスコープ外だが、忘れないよう残す。
 
-- **`nudge` tick が無視されている** — 型は定義されているが、アダプタは `session.start` と
-  `session.end_warning` しか扱わない
+- **`nudge` は送らない** — 型だけがある。アダプタは `session.start` と `session.end_warning` しか扱わない。継続判定の入力でもない
 - **`packages/board/README.md` の活動量が 100 のまま**（実際の既定は 1000）
 
 ## 12. ドキュメント同期

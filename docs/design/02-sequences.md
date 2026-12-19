@@ -352,7 +352,7 @@ sequenceDiagram
 
 | 項目 | 状態 |
 | --- | --- |
-| `nudge` tick | 型はある。アダプタは `session.start` と `session.end_warning` だけ見る（[設計 05](05-agent-autonomy.md) §11） |
+| `nudge` tick | 型だけがある。送らない。継続判定の入力でもない。アダプタは `session.start` と `session.end_warning` だけ見る |
 | swarm | 第 3 層バックログ。1 プロセス = 1 エージェント |
 | サービス側ホスト型エージェント | やらない（[設計 11](11-engine-vendor-terms.md) §5.4） |
 | 切断中の期限・期待ロール | 未決（[09](../09-open-questions.md) 9.8） |
