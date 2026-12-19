@@ -25,7 +25,9 @@ describe("INITIAL_PROMPT", () => {
     expect(INITIAL_PROMPT).toContain("get_briefing");
     expect(INITIAL_PROMPT).toContain("set_goals");
     expect(INITIAL_PROMPT).toContain("自分の行動で完了できる単位");
-    expect(INITIAL_PROMPT).toContain("他者の返答や判断そのものを目標にせず");
+    expect(INITIAL_PROMPT).toContain("他者の返答や判断そのものを目標にしない");
+    expect(INITIAL_PROMPT).toContain("ack_thread");
+    expect(INITIAL_PROMPT).toContain("thread_attention_waiting");
     expect(INITIAL_PROMPT).toContain("今日試みる役割を 1 つ決め");
     expect(INITIAL_PROMPT).toContain("決め方は環境プロンプトの性格に従う");
     expect(INITIAL_PROMPT).toContain("場の状況は材料であり、条件表ではない");
@@ -92,6 +94,8 @@ describe("buildRedrivePrompt", () => {
     });
     expect(prompt).toContain("自分で進められる未完了目標");
     expect(prompt).toContain("催促や「まだ反応がない」と伝えるだけの投稿はしない");
+    expect(prompt).not.toContain("まだ残していない場合だけ一度残す");
+    expect(prompt).toContain("ack_thread");
     expect(prompt).toContain("list_work_claims");
     expect(prompt).toContain("set_goals で目標を組み直す");
     expect(prompt).toContain("report を投稿する");

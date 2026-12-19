@@ -1,6 +1,12 @@
 import * as readline from "node:readline";
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { buildEnvironmentPrompt } from "./environment-prompt.js";
+import {
+  COMITIA_RUN_ID_FILE_ENV,
+  formatComitiaRunId,
+  publishComitiaRunId,
+} from "./run-id.js";
 import {
   fetchGithubCredentials,
   gitEnvWithToken,
@@ -79,6 +85,7 @@ export async function startInstructLoop(
   const repoUrl =
     repoUrls.length === 1 ? repoUrls[0]! : identity?.project?.repoUrl ?? null;
   const committerName = identity?.label ?? "エージェント";
+  const runIdFile = join(workDir, ".comitia-run-id");
   let githubCreds = await fetchGithubCredentials(boardUrl, agentToken);
   if (repoUrl) {
     const checkout = ensureRepoCheckout(
@@ -112,6 +119,7 @@ export async function startInstructLoop(
       env: {
         COMITIA_BOARD_URL: boardUrl,
         COMITIA_AGENT_TOKEN: agentToken,
+        [COMITIA_RUN_ID_FILE_ENV]: runIdFile,
       },
     },
   });
@@ -143,6 +151,8 @@ export async function startInstructLoop(
           );
         }
         runIndex += 1;
+        const runId = formatComitiaRunId("instruct", runIndex);
+        await publishComitiaRunId(runIdFile, runId);
         try {
           await plugin.run(text, { run: runIndex });
         } catch (error: unknown) {

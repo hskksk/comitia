@@ -131,6 +131,9 @@ export async function connectCommand(
             boardUrl: config.boardUrl,
             agentToken: agent.token,
             workspaceId: comitiaWorkspaceId(options.name),
+            onRunId: (runId) => {
+              proxy.setRunId(runId);
+            },
           }).finally(() => {
             windDownRequestedRef.current = false;
             if (runningSessionId === sessionId) {
