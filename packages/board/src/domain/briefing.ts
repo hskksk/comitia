@@ -16,7 +16,11 @@ import {
   setSessionFocus,
   wasLatestPreviousSessionInterrupted,
 } from "./sessions.js";
-import { advanceThreadAttention } from "./thread-attention.js";
+import {
+  advanceThreadAttention,
+  listThreadAttention,
+  type ThreadAttentionSliceItem,
+} from "./thread-attention.js";
 import { searchThreads } from "./threads.js";
 import { listActiveMemory, isRetroDueForParticipant } from "./memory.js";
 import {
@@ -115,6 +119,7 @@ export type ProjectBriefingSlice = {
   situation: {
     threads: BriefingThreadRow[];
     open_threads: BriefingThreadRow[];
+    thread_attention: ThreadAttentionSliceItem[];
     work_claims: Awaited<ReturnType<typeof listActiveProjectClaims>>;
     unclaimed_decided: Awaited<ReturnType<typeof listUnclaimedDecidedImplementations>>;
     participants: Array<BriefingParticipant>;
@@ -128,7 +133,7 @@ export type ProjectBriefingSlice = {
 
 async function loadProjectSlice(
   db: Db,
-  input: { participantId: string; projectId: string },
+  input: { participantId: string; projectId: string; runId: string },
 ): Promise<ProjectBriefingSlice> {
   const ownedThreads = await db
     .select({
@@ -194,6 +199,12 @@ async function loadProjectSlice(
     claimedThreadIds,
   );
 
+  const threadAttention = await listThreadAttention(db, {
+    participantId: input.participantId,
+    projectId: input.projectId,
+    runId: input.runId,
+  });
+
   return {
     id: project.id,
     name: project.name,
@@ -206,6 +217,7 @@ async function loadProjectSlice(
     situation: {
       threads: ownedWithPrs,
       open_threads: openThreads,
+      thread_attention: threadAttention,
       work_claims: workClaims,
       unclaimed_decided: unclaimedDecided,
       participants: participants.map(toBriefingParticipant),
@@ -271,6 +283,7 @@ export async function getBriefing(
       loadProjectSlice(db, {
         participantId: input.participantId,
         projectId: membership.id,
+        runId: effectiveRunId,
       }),
     ),
   );
@@ -352,6 +365,7 @@ export async function getBriefing(
     situation: {
       threads: sole?.situation.threads ?? [],
       open_threads: sole?.situation.open_threads ?? [],
+      thread_attention: sole?.situation.thread_attention ?? [],
       work_claims: sole?.situation.work_claims ?? [],
       unclaimed_decided: sole?.situation.unclaimed_decided ?? [],
       participants: sole?.situation.participants ?? [],

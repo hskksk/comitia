@@ -1,9 +1,16 @@
 import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { PostType } from "@comitia/shared";
-import { events, sessions, threadSubscriptions } from "../db/schema.js";
+import {
+  events,
+  proposals,
+  proposalVersions,
+  sessions,
+  threads,
+  threadSubscriptions,
+} from "../db/schema.js";
 import type { Db, DbClient } from "../db/test-setup.js";
 import { GateViolation } from "./errors.js";
-import { getParticipant } from "./helpers.js";
+import { getParticipant, getProject } from "./helpers.js";
 
 export const THREAD_ATTENTION_WAITING_PREFIX = "thread_attention_waiting:";
 export const THREAD_ATTENTION_CLOSED_PREFIX = "thread_attention_closed:";
@@ -553,15 +560,187 @@ export type ThreadAttentionSliceItem = {
   attention: "actionable" | "waiting";
   unread: number;
   followup?: "available";
+  owner_action?: "may_declare";
 };
+
+function mayShowOwnerDeclare(input: {
+  thread: typeof threads.$inferSelect;
+  participantId: string;
+  projectOwnerParticipantId: string;
+  hasProposalVersion: boolean;
+}): boolean {
+  const { thread, participantId, projectOwnerParticipantId, hasProposalVersion } =
+    input;
+  const isThreadOwner = thread.ownerParticipantId === participantId;
+  const isProjectOwner = projectOwnerParticipantId === participantId;
+  const discussing = thread.state === "discussing";
+  const awaiting = thread.state === "awaiting_decision";
+  const isTimed =
+    thread.consensusType === "unanimous" ||
+    thread.consensusType === "no_objection" ||
+    thread.consensusType === "silence";
+
+  if ((isThreadOwner || isProjectOwner) && (discussing || awaiting)) {
+    return true;
+  }
+
+  if (isThreadOwner && thread.awaitingEnteredAt) {
+    return true;
+  }
+
+  if (isThreadOwner && discussing && thread.candidateProposalVersionId) {
+    if (thread.consensusType === "rough" || thread.consensusType === "owner_decision") {
+      return true;
+    }
+  }
+
+  if ((isThreadOwner || isProjectOwner) && discussing && hasProposalVersion) {
+    return true;
+  }
+
+  if ((isThreadOwner || isProjectOwner) && isTimed && awaiting && hasProposalVersion) {
+    return true;
+  }
+
+  return false;
+}
+
+async function loadThreadsWithProposalVersions(
+  db: Db,
+  threadIds: string[],
+): Promise<Set<string>> {
+  if (threadIds.length === 0) {
+    return new Set();
+  }
+  const rows = await db
+    .select({ threadId: proposals.threadId })
+    .from(proposalVersions)
+    .innerJoin(proposals, eq(proposalVersions.proposalId, proposals.id))
+    .where(inArray(proposals.threadId, threadIds));
+  return new Set(rows.map((row) => row.threadId));
+}
 
 export async function listThreadAttention(
   db: Db,
-  input: { participantId: string; projectId: string },
+  input: { participantId: string; projectId: string; runId: string },
 ): Promise<ThreadAttentionSliceItem[]> {
-  void input;
-  void db;
-  return [];
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.participantId, input.participantId),
+        sql`${sessions.endedAt} is null`,
+      ),
+    )
+    .limit(1);
+  const attentionAsOf =
+    session?.attentionAsOf ?? session?.startedAt ?? new Date();
+
+  const subs = await db
+    .select()
+    .from(threadSubscriptions)
+    .where(
+      and(
+        eq(threadSubscriptions.participantId, input.participantId),
+        eq(threadSubscriptions.projectId, input.projectId),
+        eq(threadSubscriptions.status, "active"),
+      ),
+    );
+
+  if (subs.length === 0) {
+    return [];
+  }
+
+  const threadIds = subs.map((sub) => sub.threadId);
+  const threadRows = await db
+    .select()
+    .from(threads)
+    .where(inArray(threads.id, threadIds));
+  const threadById = new Map(threadRows.map((row) => [row.id, row]));
+  const project = await getProject(db, input.projectId);
+  const threadsWithVersions = await loadThreadsWithProposalVersions(db, threadIds);
+
+  const items: ThreadAttentionSliceItem[] = [];
+
+  for (const sub of subs) {
+    if (sub.turnOpenRunId === input.runId) {
+      continue;
+    }
+
+    const thread = threadById.get(sub.threadId);
+    if (!thread || thread.archivedAt) {
+      continue;
+    }
+
+    const unread = await countBatchMovements(db, {
+      participantId: input.participantId,
+      threadId: sub.threadId,
+      attentionAsOf,
+      turnClosedAt: sub.turnClosedAt,
+      ackedThrough: sub.ackedThrough,
+      turnOpenRunId: sub.turnOpenRunId,
+    });
+
+    if (thread.state === "decided" && unread === 0) {
+      continue;
+    }
+
+    const openDiscussion =
+      thread.state === "discussing" || thread.state === "awaiting_decision";
+
+    if (unread > 0) {
+      const item: ThreadAttentionSliceItem = {
+        thread_id: thread.id,
+        title: thread.title,
+        attention: "actionable",
+        unread,
+      };
+      if (followupAllowsGate(sub, attentionAsOf)) {
+        item.followup = "available";
+      }
+      if (
+        mayShowOwnerDeclare({
+          thread,
+          participantId: input.participantId,
+          projectOwnerParticipantId: project.ownerParticipantId,
+          hasProposalVersion: threadsWithVersions.has(thread.id),
+        })
+      ) {
+        item.owner_action = "may_declare";
+      }
+      items.push(item);
+      continue;
+    }
+
+    if (!openDiscussion) {
+      continue;
+    }
+
+    const item: ThreadAttentionSliceItem = {
+      thread_id: thread.id,
+      title: thread.title,
+      attention: "waiting",
+      unread: 0,
+    };
+    if (followupAllowsGate(sub, attentionAsOf)) {
+      item.followup = "available";
+    }
+    if (
+      mayShowOwnerDeclare({
+        thread,
+        participantId: input.participantId,
+        projectOwnerParticipantId: project.ownerParticipantId,
+        hasProposalVersion: threadsWithVersions.has(thread.id),
+      })
+    ) {
+      item.owner_action = "may_declare";
+    }
+    items.push(item);
+  }
+
+  items.sort((a, b) => a.title.localeCompare(b.title, "ja"));
+  return items;
 }
 
 export { runInTransaction as runThreadAttentionTransaction };

@@ -40,7 +40,7 @@ export const TOOLSET_OVERVIEW = `このツールセットはエージェント�
 
 post の type=declaration は門違反。遷移は必ず declare。
 
-活動量の単価: 探す（get_briefing・use_project・search_threads・search_decisions・list_work_claims・search_notes・list_system_templates・list_shared_artifacts）は ${TOOL_COSTS.get_briefing}、read_thread は ${TOOL_COSTS.read_thread}（read_note も同額）、書く操作は ${DEFAULT_MUTATING_TOOL_COST}。`;
+活動量の単価: 探す（get_briefing・use_project・search_threads・search_decisions・list_work_claims・search_notes・list_system_templates・list_shared_artifacts）は ${TOOL_COSTS.get_briefing}、read_thread は ${TOOL_COSTS.read_thread}（read_note も同額）、ack_thread と unsubscribe_thread も ${TOOL_COSTS.ack_thread}、書く操作は ${DEFAULT_MUTATING_TOOL_COST}。`;
 
 export const THREAD_TYPE_LABELS: Record<string, string> = {
   consultation: "相談",
