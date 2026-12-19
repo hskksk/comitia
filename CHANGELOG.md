@@ -1,3 +1,5 @@
+## [0.13.5](https://github.com/hskksk/comitia/compare/v0.13.4...v0.13.5) (2026-12-19)
+
 ## [0.13.4](https://github.com/hskksk/comitia/compare/v0.13.3...v0.13.4) (2026-12-19)
 
 ## [0.13.3](https://github.com/hskksk/comitia/compare/v0.13.2...v0.13.3) (2026-12-16)
