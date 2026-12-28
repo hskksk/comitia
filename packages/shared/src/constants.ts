@@ -201,6 +201,8 @@ export const TOOL_COSTS = {
   read_note: 3,
   list_system_templates: 0,
   list_shared_artifacts: 0,
+  ack_thread: 0,
+  unsubscribe_thread: 0,
 } as const;
 
 export const DEFAULT_MUTATING_TOOL_COST = 5;

@@ -52,7 +52,11 @@ import {
   listActiveProjectClaims,
   releaseWork,
 } from "../domain/work-claims.js";
-import { advanceThreadAttention } from "../domain/thread-attention.js";
+import {
+  ackThreadSubscription,
+  advanceThreadAttention,
+  unsubscribeThreadSubscription,
+} from "../domain/thread-attention.js";
 import type { GitHubClient } from "../github/types.js";
 
 export type ToolCallResult = {
@@ -696,6 +700,30 @@ export function createBoardToolRuntime(input: {
         return { comment_id: comment.id };
       }),
 
+    ack_thread: async (args) =>
+      runTool("ack_thread", async () => {
+        const sid = await ensureSessionId();
+        const parsed = z.object({ thread_id: z.string().uuid() }).parse(args);
+        await assertThreadAccess(parsed.thread_id);
+        await ackThreadSubscription(db, {
+          participantId,
+          threadId: parsed.thread_id,
+          sessionId: sid,
+        });
+        return { ok: true };
+      }),
+
+    unsubscribe_thread: async (args) =>
+      runTool("unsubscribe_thread", async () => {
+        const parsed = z.object({ thread_id: z.string().uuid() }).parse(args);
+        await assertThreadAccess(parsed.thread_id);
+        await unsubscribeThreadSubscription(db, {
+          participantId,
+          threadId: parsed.thread_id,
+        });
+        return { ok: true };
+      }),
+
     end_session: async (args) => {
       try {
         const sid = await ensureSessionId();
@@ -1117,6 +1145,31 @@ export function createBoardMcpServer(input: {
     },
     async (args) =>
       runtime.callTool("end_session", args as Record<string, unknown>),
+  );
+
+  server.registerTool(
+    "ack_thread",
+    {
+      description:
+        "購読済みスレの未読バッチを見送る。手番が閉じているときだけ。投稿は作らない",
+      inputSchema: {
+        thread_id: z.string().uuid(),
+      },
+    },
+    async (args) => runtime.callTool("ack_thread", args as Record<string, unknown>),
+  );
+
+  server.registerTool(
+    "unsubscribe_thread",
+    {
+      description:
+        "スレの購読を解除する。ブリーフィングに手番や owner_action は出なくなる",
+      inputSchema: {
+        thread_id: z.string().uuid(),
+      },
+    },
+    async (args) =>
+      runtime.callTool("unsubscribe_thread", args as Record<string, unknown>),
   );
 
   return {
