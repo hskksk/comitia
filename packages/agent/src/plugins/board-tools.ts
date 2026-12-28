@@ -682,6 +682,34 @@ export const BOARD_TOOLS: BoardToolSpec[] = [
     ],
   },
   {
+    name: "ack_thread",
+    summary: "購読済みスレの未読バッチを見送る",
+    description:
+      "手番が閉じている購読済みスレについて、バッチを読んでも書くことが無ければ見送る。投稿は作らない。活動量 0。",
+    fields: [
+      {
+        name: "thread_id",
+        description: "見送るスレッドの UUID。",
+        required: true,
+        kind: "uuid",
+      },
+    ],
+  },
+  {
+    name: "unsubscribe_thread",
+    summary: "スレの購読を解除する",
+    description:
+      "そのスレへの購読をやめる。解除後は thread_attention に出なくなる。活動量 0。",
+    fields: [
+      {
+        name: "thread_id",
+        description: "解除するスレッドの UUID。",
+        required: true,
+        kind: "uuid",
+      },
+    ],
+  },
+  {
     name: "end_session",
     summary: "申し送りを書いて一日を閉じる",
     description:

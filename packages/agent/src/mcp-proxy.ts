@@ -11,7 +11,12 @@ import {
   THREAD_TYPES,
   declarationKindSchema,
 } from "@comitia/shared";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import {
+  COMITIA_RUN_ID_ENV,
+  COMITIA_RUN_ID_FILE_ENV,
+} from "./run-id.js";
 
 export const MCP_PROXY_TOOLS = [
   "get_briefing",
@@ -36,6 +41,8 @@ export const MCP_PROXY_TOOLS = [
   "read_note",
   "comment_note",
   "link_pull_request",
+  "ack_thread",
+  "unsubscribe_thread",
   "end_session",
 ] as const;
 
@@ -51,6 +58,30 @@ export interface McpProxyRuntime {
     name: string,
     args?: Record<string, unknown>,
   ) => Promise<McpProxyToolResult>;
+  /** In-process path (fake console). Stdio proxy reads COMITIA_RUN_ID_FILE instead. */
+  setRunId: (runId: string | undefined) => void;
+}
+
+async function resolveProxyRunId(
+  injectedRunId: string | undefined,
+): Promise<string | undefined> {
+  if (injectedRunId) {
+    return injectedRunId;
+  }
+  const fromEnv = process.env[COMITIA_RUN_ID_ENV]?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  const path = process.env[COMITIA_RUN_ID_FILE_ENV]?.trim();
+  if (!path) {
+    return undefined;
+  }
+  try {
+    const text = (await readFile(path, "utf8")).trim();
+    return text.length > 0 ? text : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function createMcpProxyRuntime(options: {
@@ -58,17 +89,23 @@ export function createMcpProxyRuntime(options: {
   agentToken: string;
 }): McpProxyRuntime {
   const boardUrl = options.boardUrl.replace(/\/$/, "");
+  let injectedRunId: string | undefined;
 
   async function callTool(
     name: string,
     args: Record<string, unknown> = {},
   ): Promise<McpProxyToolResult> {
+    const runId = await resolveProxyRunId(injectedRunId);
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      authorization: `Bearer ${options.agentToken}`,
+    };
+    if (runId) {
+      headers["x-comitia-run-id"] = runId;
+    }
     const response = await fetch(`${boardUrl}/v1/tools/${name}`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${options.agentToken}`,
-      },
+      headers,
       body: JSON.stringify(args),
     });
     const text = await response.text();
@@ -84,7 +121,12 @@ export function createMcpProxyRuntime(options: {
     };
   }
 
-  return { callTool };
+  return {
+    callTool,
+    setRunId(runId: string | undefined) {
+      injectedRunId = runId;
+    },
+  };
 }
 
 function createProxyMcpServer(runtime: McpProxyRuntime): McpServer {
@@ -387,6 +429,32 @@ function createProxyMcpServer(runtime: McpProxyRuntime): McpServer {
     },
     async (args) =>
       runtime.callTool("link_pull_request", args as Record<string, unknown>),
+  );
+
+  server.registerTool(
+    "ack_thread",
+    {
+      description:
+        "購読済みスレの未読バッチを見送る。手番が閉じているときだけ。投稿は作らない",
+      inputSchema: {
+        thread_id: z.string().uuid(),
+      },
+    },
+    async (args) =>
+      runtime.callTool("ack_thread", args as Record<string, unknown>),
+  );
+
+  server.registerTool(
+    "unsubscribe_thread",
+    {
+      description:
+        "スレの購読を解除する。ブリーフィングに手番や owner_action は出なくなる",
+      inputSchema: {
+        thread_id: z.string().uuid(),
+      },
+    },
+    async (args) =>
+      runtime.callTool("unsubscribe_thread", args as Record<string, unknown>),
   );
 
   server.registerTool(

@@ -26,6 +26,9 @@ describe("buildEnvironmentPrompt", () => {
     expect(text).toContain("参加者は非同期に活動する");
     expect(text).toContain("催促や「まだ反応がない」と伝えるだけの投稿はせず");
     expect(text).toContain("別の有益な作業を探す");
+    expect(text).toContain(
+      "購読して手番を閉じたスレには、ブリーフィングが actionable にするか、followup が使えるまで書かない",
+    );
     expect(text).not.toContain("get_briefing");
   });
 

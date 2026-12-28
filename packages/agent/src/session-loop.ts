@@ -7,6 +7,11 @@ import { prepareWorkspace } from "enginebay";
 import { judgeContinue, type LoopPhase } from "./continue-judgment.js";
 import type { ToolLogEntry } from "./idle-detection.js";
 import type { McpProxyToolResult } from "./mcp-proxy.js";
+import {
+  COMITIA_RUN_ID_FILE_ENV,
+  formatComitiaRunId,
+  publishComitiaRunId,
+} from "./run-id.js";
 import type { EnginePlugin } from "./plugins/types.js";
 import {
   buildRedrivePrompt,
@@ -51,6 +56,8 @@ export interface SessionLoopOptions {
   agentToken: string;
   /** Named enginebay workspace (e.g. `comitia-mika`). Ignored when COMITIA_WORK_DIR is set. */
   workspaceId?: string;
+  /** Keeps in-process MCP proxy (fake) aligned with each engine run. */
+  onRunId?: (runId: string) => void | Promise<void>;
 }
 
 function hasEndSession(entries: ToolLogEntry[]): boolean {
@@ -215,6 +222,7 @@ export async function runSessionLoop(
     onChatLogError,
     onTraceEntries,
     onTraceError,
+    onRunId,
   } = options;
 
   const otel = createTraceOtelBridge({ sessionId });
@@ -259,6 +267,7 @@ export async function runSessionLoop(
   const { path: workDir, persistent: keepWorkDir } = await resolveWorkDir(
     workspaceId,
   );
+  const runIdFile = join(workDir, ".comitia-run-id");
   const entries: ToolLogEntry[] = [];
   let phase: LoopPhase = "work";
   let stopReason = "最大 run 数に到達";
@@ -321,6 +330,7 @@ export async function runSessionLoop(
         env: {
           COMITIA_BOARD_URL: boardUrl,
           COMITIA_AGENT_TOKEN: agentToken,
+          [COMITIA_RUN_ID_FILE_ENV]: runIdFile,
         },
       },
     });
@@ -375,6 +385,10 @@ export async function runSessionLoop(
         remainingBudget: priorDecision?.remainingBudget ?? undefined,
       });
       await flushTracePending();
+
+      const runId = formatComitiaRunId(sessionId, runIndex);
+      await publishComitiaRunId(runIdFile, runId);
+      await onRunId?.(runId);
 
       const result = await plugin.run(prompt, {
         run: runIndex,

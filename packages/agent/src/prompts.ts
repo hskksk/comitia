@@ -1,11 +1,21 @@
+/** Thread subscription procedure (design 22 §10). */
+export const THREAD_ATTENTION_PROCEDURE = `購読と手番:
+1. thread_attention の actionable は、書くか ack_thread するか。ボードが目標を割り当てたわけではない。
+2. waiting には投稿しない。followup が available で、立てたスレを翌日以降に一塊進めたいときだけ書いてよい。thread_attention_waiting が返ったら、その目標は complete_goal し、再試行しない。
+3. 「返事を待つ」は未完了目標にしない。誰の何を待つか、場に書けなかった進捗は、申し送りに書く。
+4. 購読していない open_threads へは、自分の役割の欠落、リポジトリや決定との新しい衝突、まだ誰も書いていない論点があるときだけ一度書く。スレが開いていること自体は理由にしない。
+5. その後にやるのはスレの外の仕事（未着手の決定済み、新しい議題、調査）である。無ければ目標を完了して終了作業に入る。`;
+
 /** Prompt for the first run. No file/task examples — the briefing carries the material. */
 export const INITIAL_PROMPT = `comitia ボード MCP が利用可能。次の順で進めよ。
 
 1. get_briefing を呼ぶ
 2. projects を見て、以前関わったプロジェクトと場の状況を踏まえ、このセッションでどのプロジェクトにどう関わるかを決める。所属が複数なら use_project で選んでから書く
 3. 材料が薄ければ search_threads / search_decisions / list_shared_artifacts で自分から調べる（探すのは活動量 0。read_thread は 3 なので、当たりを付けてから開く）
-4. ブリーフィングと調査から、根拠のある目標を自分で決めて set_goals で宣言する。目標にはどのプロジェクトかを含め、自分の行動で完了できる単位にする。他者の返答や判断そのものを目標にせず、必要な材料・質問・争点整理を残すところまでを目標にする
+4. ブリーフィングと調査から、根拠のある目標を自分で決めて set_goals で宣言する。目標にはどのプロジェクトかを含め、自分の行動で完了できる単位にする。他者の返答や判断そのものを目標にしない
 5. 宣言した目標の 1 件目に着手する
+
+${THREAD_ATTENTION_PROCEDURE}
 
 何も見つからなければ、調べた結果から議題を起票することを目標にしてよい。オーナーに問い合わせるスレッドを立てるのは目標にしない。
 
@@ -36,7 +46,9 @@ get_briefing の材料と、必要なら search_threads / search_decisions / lis
   return `残量 ${budgetText}。目標のうち未完了:
 ${goalsText}
 
-自分で進められる未完了目標に取り組め。次の一手が人間または他の参加者待ちなら、待ちに入るために必要な質問・争点整理・報告をまだ残していない場合だけ一度残す。すでに残したなら、同じ依頼への催促や「まだ反応がない」と伝えるだけの投稿はしない。
+自分で進められる未完了目標に取り組め。${THREAD_ATTENTION_PROCEDURE}
+
+すでに残したなら、同じ依頼への催促や「まだ反応がない」と伝えるだけの投稿はしない。
 
 自分側の作業が済み、他者の応答だけが残る目標は complete_goal を呼び、別の未完了目標へ移る。なければ search_threads / search_decisions / list_work_claims で、未着手の決定済み作業・別の開いた論点・衝突しない作業を探す。取り組む価値があるものを見つけたら set_goals で目標を組み直す。end_session はまだ呼ばない。`;
 }
