@@ -862,7 +862,7 @@ describe("human ops REST", () => {
       participantId: undigestedAgent.id,
       projectId: project.id,
     });
-    const digestedSession = await openOrGetSession(db, {
+    const { session: digestedSession } = await openOrGetSession(db, {
       participantId: digestedAgent.id,
       projectId: project.id,
     });
@@ -887,7 +887,7 @@ describe("human ops REST", () => {
   it("lets the registering owner read chat logs and forbids others", async () => {
     const app = createBoardApp({ db });
     const { owner, agent, project } = await seedOwnerAgentProject(db);
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });
@@ -940,7 +940,7 @@ describe("human ops REST", () => {
   it("lets the registering owner read structured trace entries", async () => {
     const app = createBoardApp({ db });
     const { owner, agent, project } = await seedOwnerAgentProject(db);
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });
@@ -976,7 +976,7 @@ describe("human ops REST", () => {
   it("returns projected chat-log text when chat_log is empty but traces exist", async () => {
     const app = createBoardApp({ db });
     const { owner, agent, project } = await seedOwnerAgentProject(db);
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });
@@ -1035,7 +1035,7 @@ describe("human ops REST", () => {
       })
     ).json()) as { projectId: string };
 
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agentId,
       projectId,
     });

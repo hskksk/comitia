@@ -9,18 +9,27 @@ import type {
   WorkPhase,
 } from "@comitia/shared";
 import { threadConflictCitations, threads } from "../db/schema.js";
-import type { Db } from "../db/test-setup.js";
+import type { Db, DbClient } from "../db/test-setup.js";
 import { recordEvent } from "./events.js";
 import { assertCreateThreadAllowed } from "./constitution.js";
 import { GateViolation } from "./errors.js";
 import {
   buildThreadTextFilter,
   countActiveBindingAgreements,
+  getParticipant,
   getThreadRow,
 } from "./helpers.js";
 import { listProjectPullRequestsForThreads } from "./pull-requests.js";
 import { listActiveProjectClaims } from "./work-claims.js";
 import { deriveWorkPhase } from "./work-phase.js";
+import { openSubscriptionForCreatedThread } from "./thread-attention.js";
+
+function runInTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
+  if (typeof (db as DbClient).transaction === "function") {
+    return (db as DbClient).transaction((tx) => fn(tx));
+  }
+  return fn(db);
+}
 
 export async function createThread(
   db: Db,
@@ -40,6 +49,10 @@ export async function createThread(
     parentThreadId?: string;
     engineDiversity?: EngineDiversity;
     eventCause?: "project_created";
+    threadAttention?: {
+      runId: string;
+      sessionStartedAt: Date;
+    };
   },
 ) {
   if (!input.trigger.trim()) {
@@ -91,50 +104,64 @@ export async function createThread(
     );
   }
 
-  const [thread] = await db
-    .insert(threads)
-    .values({
+  const owner = await getParticipant(db, input.ownerId);
+
+  return runInTransaction(db, async (tx) => {
+    const [thread] = await tx
+      .insert(threads)
+      .values({
+        projectId: input.projectId,
+        type: input.type,
+        ownerParticipantId: input.ownerId,
+        consensusType,
+        humanRequired: input.humanRequired ?? false,
+        target: input.target ?? null,
+        sharedArtifactKind: input.sharedArtifactKind ?? null,
+        title: input.title,
+        trigger: input.trigger,
+        duplicateSearchQuery: input.duplicateSearchQuery,
+        parentThreadId: input.parentThreadId ?? null,
+        ...(input.engineDiversity ? { engineDiversity: input.engineDiversity } : {}),
+      })
+      .returning();
+
+    if (input.conflictCitations?.length) {
+      await tx.insert(threadConflictCitations).values(
+        input.conflictCitations.map((c) => ({
+          threadId: thread!.id,
+          agreementId: c.agreementId,
+          note: c.note,
+        })),
+      );
+    }
+
+    await recordEvent(tx, {
       projectId: input.projectId,
-      type: input.type,
-      ownerParticipantId: input.ownerId,
-      consensusType,
-      humanRequired: input.humanRequired ?? false,
-      target: input.target ?? null,
-      sharedArtifactKind: input.sharedArtifactKind ?? null,
-      title: input.title,
-      trigger: input.trigger,
-      duplicateSearchQuery: input.duplicateSearchQuery,
-      parentThreadId: input.parentThreadId ?? null,
-      ...(input.engineDiversity ? { engineDiversity: input.engineDiversity } : {}),
-    })
-    .returning();
-
-  if (input.conflictCitations?.length) {
-    await db.insert(threadConflictCitations).values(
-      input.conflictCitations.map((c) => ({
-        threadId: thread!.id,
-        agreementId: c.agreementId,
-        note: c.note,
-      })),
-    );
-  }
-
-  await recordEvent(db, {
-    projectId: input.projectId,
-    threadId: thread!.id,
-    actorParticipantId: input.ownerId,
-    kind: "thread_created",
-    payload: {
       threadId: thread!.id,
-      type: input.type,
-      consensusType,
-      conflictCitationsChecked: input.conflictCitationsChecked ?? false,
-      conflictCitationCount: input.conflictCitations?.length ?? 0,
-      ...(input.eventCause ? { cause: input.eventCause } : {}),
-    },
-  });
+      actorParticipantId: input.ownerId,
+      kind: "thread_created",
+      payload: {
+        threadId: thread!.id,
+        type: input.type,
+        consensusType,
+        conflictCitationsChecked: input.conflictCitationsChecked ?? false,
+        conflictCitationCount: input.conflictCitations?.length ?? 0,
+        ...(input.eventCause ? { cause: input.eventCause } : {}),
+      },
+    });
 
-  return thread!;
+    if (owner.kind === "agent" && input.threadAttention) {
+      await openSubscriptionForCreatedThread(tx, {
+        projectId: input.projectId,
+        threadId: thread!.id,
+        participantId: input.ownerId,
+        runId: input.threadAttention.runId,
+        sessionStartedAt: input.threadAttention.sessionStartedAt,
+      });
+    }
+
+    return thread!;
+  });
 }
 
 export async function getThread(db: Db, threadId: string) {

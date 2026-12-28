@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -175,6 +176,49 @@ export const threads = pgTable("threads", {
   closedAt: timestamp("closed_at", { withTimezone: true }),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
 });
+
+export const threadSubscriptions = pgTable(
+  "thread_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => threads.id),
+    participantId: uuid("participant_id")
+      .notNull()
+      .references(() => participants.id),
+    status: text("status", {
+      enum: ["active", "unsubscribed", "closed"],
+    }).notNull(),
+    turnOpenRunId: text("turn_open_run_id"),
+    turnEpochAt: timestamp("turn_epoch_at", { withTimezone: true }),
+    turnClosedAt: timestamp("turn_closed_at", { withTimezone: true }),
+    ackedThrough: timestamp("acked_through", { withTimezone: true }),
+    createdSessionStartedAt: timestamp("created_session_started_at", {
+      withTimezone: true,
+    }),
+    followup: text("followup", { enum: ["none", "available", "used"] })
+      .notNull()
+      .default("none"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique().on(table.participantId, table.threadId),
+    index("thread_subscriptions_thread_id_idx").on(table.threadId),
+    index("thread_subscriptions_participant_status_idx").on(
+      table.participantId,
+      table.status,
+    ),
+  ],
+);
 
 export const threadPullRequests = pgTable(
   "thread_pull_requests",
@@ -415,6 +459,7 @@ export const sessions = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    attentionAsOf: timestamp("attention_as_of", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     briefingAt: timestamp("briefing_at", { withTimezone: true }),
     endedReason: text("ended_reason", { enum: ["completed", "interrupted"] }),

@@ -5,6 +5,7 @@ import { recordEvent } from "./events.js";
 import { GateViolation, NotFoundError, PermissionDenied } from "./errors.js";
 import { getParticipant, getThreadRow } from "./helpers.js";
 import { addPost } from "./posts.js";
+import { applyAgentThreadSubscriptionOnWrite } from "./thread-attention.js";
 import { listProjectPullRequestsForThreads } from "./pull-requests.js";
 
 function runInTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
@@ -93,6 +94,16 @@ export async function claimWork(
       kind: "work_claimed",
       payload: { claimId: insertedClaim!.id, paths: input.paths },
     });
+
+    if (actor.kind === "agent") {
+      await applyAgentThreadSubscriptionOnWrite(tx, {
+        projectId: thread.projectId,
+        threadId: input.threadId,
+        participantId: input.participantId,
+        runId: `session:${input.participantId}`,
+        mode: "subscribe_closed_turn",
+      });
+    }
 
     return { claim: insertedClaim!, post: insertedPost };
   });

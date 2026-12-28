@@ -5,35 +5,26 @@ import type { Db } from "../db/test-setup.js";
 import { recordEvent } from "./events.js";
 import { GateViolation, NotFoundError, PermissionDenied } from "./errors.js";
 import {
+  getParticipant,
   getThreadRow,
   isThreadOwner,
 } from "./helpers.js";
+import {
+  advanceThreadAttention,
+  applyAgentThreadSubscriptionOnWrite,
+  assertChatTurn,
+  isChatTurnGatedPostType,
+  runThreadAttentionTransaction,
+} from "./thread-attention.js";
 
-export async function addPost(
-  db: Db,
-  input: {
-    threadId: string;
-    authorId: string;
-    type: PostType;
-    body: string;
-    rationale?: string;
-    blocking?: boolean;
-    proposalVersionId?: string;
-    eventCause?: "work_claimed";
-  },
-) {
+function validatePostInput(input: {
+  type: PostType;
+  rationale?: string;
+  blocking?: boolean;
+  proposalVersionId?: string;
+}) {
   if (input.type === "declaration") {
     throw new GateViolation("宣言型の投稿は declare() 経由でのみ行えます");
-  }
-
-  const thread = await getThreadRow(db, input.threadId);
-
-  if (thread.type === "brainstorm") {
-    if (input.type === "approval" || input.type === "objection") {
-      throw new GateViolation(
-        "ブレストスレッドには賛成・異議を出せません",
-      );
-    }
   }
 
   if (input.type === "approval" || input.type === "objection") {
@@ -47,7 +38,22 @@ export async function addPost(
       throw new GateViolation("異議には blocking 属性が必須です");
     }
   }
+}
 
+async function insertPost(
+  db: Db,
+  input: {
+    threadId: string;
+    authorId: string;
+    type: PostType;
+    body: string;
+    rationale?: string;
+    blocking?: boolean;
+    proposalVersionId?: string;
+    eventCause?: "work_claimed";
+  },
+  thread: Awaited<ReturnType<typeof getThreadRow>>,
+) {
   const [post] = await db
     .insert(posts)
     .values({
@@ -75,6 +81,78 @@ export async function addPost(
   });
 
   return post!;
+}
+
+export async function addPost(
+  db: Db,
+  input: {
+    threadId: string;
+    authorId: string;
+    type: PostType;
+    body: string;
+    rationale?: string;
+    blocking?: boolean;
+    proposalVersionId?: string;
+    eventCause?: "work_claimed";
+    threadAttention?: {
+      sessionId: string;
+      runId: string;
+    };
+  },
+) {
+  validatePostInput(input);
+
+  const thread = await getThreadRow(db, input.threadId);
+
+  if (thread.type === "brainstorm") {
+    if (input.type === "approval" || input.type === "objection") {
+      throw new GateViolation(
+        "ブレストスレッドには賛成・異議を出せません",
+      );
+    }
+  }
+
+  const author = await getParticipant(db, input.authorId);
+  const threadAttention = input.threadAttention;
+  const skipSubscription = input.eventCause === "work_claimed";
+
+  if (author.kind === "agent" && threadAttention) {
+    return runThreadAttentionTransaction(db, async (tx) => {
+      await advanceThreadAttention(tx, {
+        sessionId: threadAttention.sessionId,
+        participantId: input.authorId,
+        now: new Date(),
+        runId: threadAttention.runId,
+        created: false,
+      });
+
+      if (isChatTurnGatedPostType(input.type)) {
+        await assertChatTurn(tx, {
+          participantId: input.authorId,
+          threadId: input.threadId,
+          runId: threadAttention.runId,
+        });
+      }
+
+      const post = await insertPost(tx, input, thread);
+
+      if (!skipSubscription) {
+        await applyAgentThreadSubscriptionOnWrite(tx, {
+          projectId: thread.projectId,
+          threadId: input.threadId,
+          participantId: input.authorId,
+          runId: threadAttention.runId,
+          mode: isChatTurnGatedPostType(input.type)
+            ? "chat_turn"
+            : "subscribe_closed_turn",
+        });
+      }
+
+      return post;
+    });
+  }
+
+  return insertPost(db, input, thread);
 }
 
 export async function resolveObjection(

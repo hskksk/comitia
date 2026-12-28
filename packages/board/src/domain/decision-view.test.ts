@@ -97,7 +97,7 @@ describe("getDecisionView", () => {
     const before = await getDecisionView(db, thread.id);
     expect(before?.activitySpent).toBe(0);
 
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });

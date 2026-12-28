@@ -38,7 +38,7 @@ describe("M3 schema", () => {
       status: "disconnected",
       sessionStartMinute: 30,
     });
-    const session = await openOrGetSession(db, {
+    const { session } = await openOrGetSession(db, {
       participantId: agent.id,
       projectId: project.id,
     });

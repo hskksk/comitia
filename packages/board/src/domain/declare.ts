@@ -26,6 +26,7 @@ import {
 } from "./helpers.js";
 import { getThreadObjections } from "./posts.js";
 import { deactivateThreadClaims } from "./work-claims.js";
+import { closeThreadSubscriptions } from "./thread-attention.js";
 
 type DeclarePayload = Record<string, unknown>;
 
@@ -572,6 +573,8 @@ async function declareInTx(
         actorId: input.actorId,
       });
 
+      await closeThreadSubscriptions(db, { threadId: input.threadId });
+
       let agreement;
       if (input.payload.recordAsAgreement) {
         if (!thread.candidateProposalVersionId) {
@@ -616,6 +619,8 @@ async function declareInTx(
         to: "completed",
         reason: "スレッド完了",
       });
+
+      await closeThreadSubscriptions(db, { threadId: input.threadId });
 
       await deactivateThreadClaims(db, {
         threadId: input.threadId,

@@ -52,6 +52,7 @@ import {
   listActiveProjectClaims,
   releaseWork,
 } from "../domain/work-claims.js";
+import { advanceThreadAttention } from "../domain/thread-attention.js";
 import type { GitHubClient } from "../github/types.js";
 
 export type ToolCallResult = {
@@ -94,21 +95,61 @@ export function createBoardToolRuntime(input: {
   participantId: string;
   projectId?: string | null;
   github?: GitHubClient;
+  runId?: string | (() => string);
 }) {
   const { db, participantId, github } = input;
   let sessionId: string | null = null;
   let cachedSession: Awaited<ReturnType<typeof getSessionById>> | null = null;
+  let currentRunId = "";
+
+  function resolveRunId(sessionIdForDefault: string): string {
+    if (typeof input.runId === "function") {
+      return input.runId();
+    }
+    if (input.runId) {
+      return input.runId;
+    }
+    return `session:${sessionIdForDefault}`;
+  }
 
   async function loadSession() {
     if (cachedSession) {
       return cachedSession;
     }
-    const session = sessionId
-      ? await getSessionById(db, sessionId)
+    const opened = sessionId
+      ? {
+          session: await getSessionById(db, sessionId),
+          inserted: false,
+        }
       : await openOrGetSession(db, { participantId });
-    sessionId = session.id;
-    cachedSession = session;
-    return session;
+    sessionId = opened.session.id;
+    cachedSession = opened.session;
+    return opened.session;
+  }
+
+  async function prepareToolCall(): Promise<{
+    sessionId: string;
+    runId: string;
+  }> {
+    const opened = sessionId
+      ? {
+          session: await getSessionById(db, sessionId),
+          inserted: false,
+        }
+      : await openOrGetSession(db, { participantId });
+    sessionId = opened.session.id;
+    cachedSession = opened.session;
+    const runId = resolveRunId(opened.session.id);
+    currentRunId = runId;
+    await advanceThreadAttention(db, {
+      sessionId: opened.session.id,
+      participantId,
+      now: new Date(),
+      runId,
+      created: opened.inserted,
+    });
+    cachedSession = await getSessionById(db, opened.session.id);
+    return { sessionId: opened.session.id, runId };
   }
 
   async function ensureSessionId(): Promise<string> {
@@ -186,7 +227,10 @@ export function createBoardToolRuntime(input: {
   const handlers: Record<string, ToolHandler> = {
     get_briefing: async () => {
       try {
-        const briefing = await getBriefing(db, { participantId });
+        const briefing = await getBriefing(db, {
+          participantId,
+          runId: currentRunId,
+        });
         sessionId = briefing.sessionId;
         cachedSession = await getSessionById(db, briefing.sessionId);
         const remaining = await spend(db, briefing.sessionId, "get_briefing");
@@ -356,6 +400,7 @@ export function createBoardToolRuntime(input: {
           })
           .parse(args);
         const scopedProjectId = await resolveScopedProjectId(parsed.project_id);
+        const session = await loadSession();
         const thread = await createThread(db, {
           projectId: scopedProjectId,
           ownerId: participantId,
@@ -370,6 +415,10 @@ export function createBoardToolRuntime(input: {
           conflictCitationsChecked: parsed.conflictCitationsChecked,
           parentThreadId: parsed.parentThreadId,
           engineDiversity: parsed.engineDiversity,
+          threadAttention: {
+            runId: currentRunId,
+            sessionStartedAt: session.startedAt,
+          },
         });
         return { thread_id: thread.id, state: thread.state };
       }),
@@ -386,10 +435,12 @@ export function createBoardToolRuntime(input: {
             })
             .parse(args);
           await assertThreadAccess(parsed.thread_id);
+          const sid = await ensureSessionId();
           const { proposal, version } = await addProposal(db, {
             threadId: parsed.thread_id,
             authorId: participantId,
             content: parsed.content,
+            threadAttention: { sessionId: sid, runId: currentRunId },
           });
           return {
             proposal_id: proposal.id,
@@ -417,6 +468,7 @@ export function createBoardToolRuntime(input: {
             })
             .parse(args);
           await assertThreadAccess(parsed.thread_id);
+          const sid = await ensureSessionId();
           const post = await addPost(db, {
             threadId: parsed.thread_id,
             authorId: participantId,
@@ -425,6 +477,7 @@ export function createBoardToolRuntime(input: {
             rationale: parsed.rationale,
             blocking: parsed.blocking,
             proposalVersionId: parsed.proposal_version_id,
+            threadAttention: { sessionId: sid, runId: currentRunId },
           });
           if (parsed.type === "approval") {
             await maybeFinalizeUnanimous(db, { threadId: parsed.thread_id });
@@ -700,12 +753,11 @@ export function createBoardToolRuntime(input: {
       return toolError(`未知のツール: ${name}`);
     }
     let sid = sessionId;
-    if (!sid) {
-      try {
-        sid = await ensureSessionId();
-      } catch {
-        sid = null;
-      }
+    try {
+      const prepared = await prepareToolCall();
+      sid = prepared.sessionId;
+    } catch {
+      sid = sessionId;
     }
     const result = await handler(args);
     const traceSessionId = sid ?? sessionId;
@@ -742,6 +794,7 @@ export function createBoardMcpServer(input: {
   participantId: string;
   projectId?: string | null;
   github?: GitHubClient;
+  runId?: string | (() => string);
 }) {
   const runtime = createBoardToolRuntime(input);
 

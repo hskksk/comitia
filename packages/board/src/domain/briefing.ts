@@ -16,6 +16,7 @@ import {
   setSessionFocus,
   wasLatestPreviousSessionInterrupted,
 } from "./sessions.js";
+import { advanceThreadAttention } from "./thread-attention.js";
 import { searchThreads } from "./threads.js";
 import { listActiveMemory, isRetroDueForParticipant } from "./memory.js";
 import {
@@ -221,10 +222,22 @@ async function loadProjectSlice(
 
 export async function getBriefing(
   db: Db,
-  input: { participantId: string; projectId?: string | null },
+  input: {
+    participantId: string;
+    projectId?: string | null;
+    runId?: string;
+  },
 ) {
-  const session = await openOrGetSession(db, {
+  const { session, inserted } = await openOrGetSession(db, {
     participantId: input.participantId,
+  });
+  const effectiveRunId = input.runId ?? `session:${session.id}`;
+  await advanceThreadAttention(db, {
+    sessionId: session.id,
+    participantId: input.participantId,
+    now: new Date(),
+    runId: effectiveRunId,
+    created: inserted,
   });
   const digestedSession = await markSessionDigested(db, session.id);
 
